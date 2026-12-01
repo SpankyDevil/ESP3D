@@ -30,6 +30,7 @@
 #include "../../core/esp3d_string.h"
 #include "../../include/esp3d_version.h"
 #include "telnet_server.h"
+#include "../serial/serial_service.h"
 #if defined(ARDUINO_ARCH_ESP32)
 #include <lwip/sockets.h>
 #endif  // ARDUINO_ARCH_ESP32
@@ -291,6 +292,16 @@ void Telnet_Server::push2buffer(uint8_t *sbuf, size_t len) {
       }
     }
   }
+  if (len >= 7 && sbuf[0] == 0xE5 && sbuf[1] == 0x3D) {
+      uint16_t payload_len = sbuf[5] | ((uint16_t)sbuf[6] << 8);
+      size_t frame_len = 7 + payload_len;
+      if (len >= frame_len) {
+        esp3d_serial_service.writeBytes(sbuf, frame_len);
+        esp3d_serial_service.flush();
+        if (len > frame_len) push2buffer(sbuf + frame_len, len - frame_len);
+        return;
+      }
+    }
 }
 
 size_t Telnet_Server::writeBytes(const uint8_t *buffer, size_t size) {

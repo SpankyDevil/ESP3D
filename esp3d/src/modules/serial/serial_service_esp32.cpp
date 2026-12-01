@@ -25,8 +25,13 @@
 #include "../../core/esp3d_settings.h"
 #include "../../core/esp3d_string.h"
 #include "../authentication/authentication_service.h"
+<<<<<<< HEAD
 #include "../serial/serial_mux.h"
 #include "../telnet/telnet_server.h"
+=======
+#include "../telnet/telnet_server.h"
+#include "serial_mux.h"
+>>>>>>> 423db4d9 (Complete ESP3D serial mux Telnet bridge)
 #include "serial_service.h"
 
 #define SERIAL_COMMUNICATION_TIMEOUT 500
@@ -97,6 +102,28 @@ void ESP3DSerialService::receiveBridgeSerialCb() {
 }
 #endif  // ESP_SERIAL_BRIDGE_OUTPUT
 
+static void serialMuxReceive(ESP3DSerialMux::Class cls,
+                             const uint8_t *payload,
+                             size_t size,
+                             void *context) {
+  if (!payload || !size) return;
+  ESP3DSerialService *service = static_cast<ESP3DSerialService *>(context);
+  if (cls == ESP3DSerialMux::CMD) {
+    ESP3DMessage *message = esp3d_message_manager.newMsg(
+        ESP3DClientType::serial,
+        esp3d_commands.getOutputClient(),
+        payload, size, service->getAuthentication());
+    if (message) {
+      message->type = ESP3DMessageType::unique;
+      esp3d_commands.process(message);
+    }
+  } else if (cls == ESP3DSerialMux::RSP || cls == ESP3DSerialMux::FILE) {
+    uint8_t frame[ESP3D_SERIAL_MUX_FRAME_MAX];
+    size_t frame_size = ESP3DSerialMux::frame(cls, payload, size, frame, sizeof(frame));
+    if (frame_size) telnet_server.writeBytes(frame, frame_size);
+  }
+}
+
 void ESP3DSerialService::receiveCb() {
   esp3d_serial_mux.setCallback(serialMuxReceive, this);
   esp3d_serial_mux.setRawCallback([](const uint8_t *payload, size_t size, void *context) {
@@ -123,6 +150,7 @@ void ESP3DSerialService::receiveCb() {
       //take the char
       count--;
       esp3d_serial_mux.feedByte((uint8_t)data);
+<<<<<<< HEAD
       //check what next step is
       if (esp3d_string::isRealTimeCommand(_buffer[_buffer_size])) {
         flushChar(_buffer[_buffer_size]);
@@ -133,6 +161,8 @@ void ESP3DSerialService::receiveCb() {
           flushBuffer();
         }
       }
+=======
+>>>>>>> 423db4d9 (Complete ESP3D serial mux Telnet bridge)
     }
     //release mutex
     xSemaphoreGive(_mutex);
