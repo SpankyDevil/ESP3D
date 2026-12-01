@@ -299,7 +299,9 @@ static void serialMuxReceive(ESP3DSerialMux::Class cls,
       esp3d_commands.process(message);
     }
   } else if (cls == ESP3DSerialMux::RSP || cls == ESP3DSerialMux::FILE) {
-    telnet_server.writeBytes(payload, size);
+    uint8_t frame[ESP3D_SERIAL_MUX_FRAME_MAX];
+    size_t frame_size = ESP3DSerialMux::frame(cls, payload, size, frame, sizeof(frame));
+    if (frame_size) telnet_server.writeBytes(frame, frame_size);
   }
 }
 
