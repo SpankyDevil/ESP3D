@@ -25,6 +25,8 @@
 #include "../../core/esp3d_settings.h"
 #include "../../core/esp3d_string.h"
 #include "../authentication/authentication_service.h"
+#include "../serial/serial_mux.h"
+#include "../telnet/telnet_server.h"
 #include "serial_service.h"
 
 #define SERIAL_COMMUNICATION_TIMEOUT 500
@@ -81,6 +83,12 @@ ESP3DSerialService::ESP3DSerialService(uint8_t id) {
   _messagesInFIFO.setMaxSize(0);  // no limit
   _baudRate = 0;
 }
+
+static void serialMuxReceive(ESP3DSerialMux::Class cls,
+                             const uint8_t *payload,
+                             size_t size,
+                             void *context);
+
 void ESP3DSerialService::receiveSerialCb() { esp3d_serial_service.receiveCb(); }
 
 #if defined(ESP_SERIAL_BRIDGE_OUTPUT)
@@ -90,6 +98,11 @@ void ESP3DSerialService::receiveBridgeSerialCb() {
 #endif  // ESP_SERIAL_BRIDGE_OUTPUT
 
 void ESP3DSerialService::receiveCb() {
+  esp3d_serial_mux.setCallback(serialMuxReceive, this);
+  esp3d_serial_mux.setRawCallback([](const uint8_t *payload, size_t size, void *context) {
+    ESP3DSerialService *service = static_cast<ESP3DSerialService *>(context);
+    service->writeBytes(payload, size);
+  }, this);
   if (!started()) {
     return;
   }
@@ -109,7 +122,7 @@ void ESP3DSerialService::receiveCb() {
       }
       //take the char
       count--;
-      _buffer[_buffer_size] = (uint8_t)data;
+      esp3d_serial_mux.feedByte((uint8_t)data);
       //check what next step is
       if (esp3d_string::isRealTimeCommand(_buffer[_buffer_size])) {
         flushChar(_buffer[_buffer_size]);
@@ -270,6 +283,25 @@ bool ESP3DSerialService::reset() {
   }
 }
 
+static void serialMuxReceive(ESP3DSerialMux::Class cls,
+                             const uint8_t *payload,
+                             size_t size,
+                             void *context) {
+  if (!payload || !size) return;
+  ESP3DSerialService *service = static_cast<ESP3DSerialService *>(context);
+  if (cls == ESP3DSerialMux::CMD) {
+    ESP3DMessage *message = esp3d_message_manager.newMsg(
+        ESP3DClientType::serial,
+        esp3d_commands.getOutputClient(),
+        payload, size, service->getAuthentication());
+    if (message) {
+      message->type = ESP3DMessageType::unique;
+      esp3d_commands.process(message);
+    }
+  } else if (cls == ESP3DSerialMux::RSP || cls == ESP3DSerialMux::FILE) {
+    telnet_server.writeBytes(payload, size);
+  }
+}
 
 #endif  // COMMUNICATION_PROTOCOL == RAW_SERIAL ||
         // defined(ESP_SERIAL_BRIDGE_OUTPUT)
